@@ -1,0 +1,191 @@
+asyncapi: 3.0.0
+info:
+  title: Delivery Kafka Integration
+  version: 1.0.0
+  description: >
+    Асинхронная интеграция для обработки событий доставки:
+    от готовности заказа до назначения исполнителя.
+
+servers:
+  test:
+    host: kafka-test.marketplace.internal:28092
+    protocol: kafka
+    description: Тестовый брокер Kafka
+  production:
+    host: kafka.marketplace.internal:28092
+    protocol: kafka-secure
+    description: Продуктовый брокер Kafka с шифрованием
+
+channels:
+  orderReadyChannel:
+    address: topic.kafka.delivery.order_ready
+    messages:
+      orderReadyForDeliveryMessage:
+        $ref: '#/components/messages/OrderReadyForDeliveryMessage'
+    description: Канал для сообщений о готовности заказа к доставке
+
+  deliveryAssignedChannel:
+    address: topic.kafka.delivery.assigned
+    messages:
+      deliveryAssignedMessage:
+        $ref: '#/components/messages/DeliveryAssignedMessage'
+    description: Канал для событий назначения курьера или ПВЗ
+
+operations:
+  publishOrderReady:
+    action: send
+    channel:
+      $ref: '#/channels/orderReadyChannel'
+    summary: Публикация готовности заказа (Сервис заказов)
+
+  receiveOrderReady:
+    action: receive
+    channel:
+      $ref: '#/channels/orderReadyChannel'
+    summary: Получение заказа на расчет логистики (Сервис логистики)
+
+  publishDeliveryAssigned:
+    action: send
+    channel:
+      $ref: '#/channels/deliveryAssignedChannel'
+    summary: Назначение курьера или ПВЗ (Сервис логистики)
+
+  receiveDeliveryAssigned:
+    action: receive
+    channel:
+      $ref: '#/channels/deliveryAssignedChannel'
+    summary: Получение назначения (Трекинг и Уведомления)
+
+components:
+  messages:
+    OrderReadyForDeliveryMessage:
+      name: OrderReadyForDeliveryMessage
+      title: Order Ready For Delivery Message
+      summary: Сообщение о готовности заказа к доставке
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/KafkaHeaders'
+      payload:
+        $ref: '#/components/schemas/OrderReadyForDeliveryPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: Идентификатор заказа (orderId) для партиционирования
+
+    DeliveryAssignedMessage:
+      name: DeliveryAssignedMessage
+      title: Delivery Assigned Message
+      summary: Сообщение о назначении курьера или ПВЗ
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/KafkaHeaders'
+      payload:
+        $ref: '#/components/schemas/DeliveryAssignedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: Идентификатор заказа (orderId) для партиционирования
+
+  schemas:
+    KafkaHeaders:
+      type: object
+      required:
+        - idempotencyKey
+      properties:
+        idempotencyKey:
+          type: string
+          format: uuid
+          description: Уникальный ключ идемпотентности сообщения (UUID)
+
+    OrderReadyForDeliveryPayload:
+      type: object
+      required:
+        - orderId
+        - userId
+        - deliveryAddress
+        - itemsWeight
+        - itemsVolume
+        - createdAt
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          description: Идентификатор заказа
+        userId:
+          type: string
+          format: uuid
+          description: ID покупателя
+        deliveryAddress:
+          type: object
+          required:
+            - street
+            - city
+            - zip
+            - coordinates
+          properties:
+            street:
+              type: string
+              description: Улица и дом
+            city:
+              type: string
+              description: Город
+            zip:
+              type: string
+              description: Почтовый индекс
+            coordinates:
+              type: object
+              required:
+                - latitude
+                - longitude
+              properties:
+                latitude:
+                  type: number
+                  description: Широта
+                longitude:
+                  type: number
+                  description: Долгота
+        itemsWeight:
+          type: number
+          description: Вес в кг
+        itemsVolume:
+          type: number
+          description: Объем в м³
+        createdAt:
+          type: string
+          format: date-time
+          description: Время создания события
+
+    DeliveryAssignedPayload:
+      type: object
+      required:
+        - orderId
+        - deliveryId
+        - estimatedDeliveryTime
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          description: Заказ
+        deliveryId:
+          type: string
+          format: uuid
+          description: Уникальный ID доставки
+        courierId:
+          type: string
+          format: uuid
+          description: ID курьера (если назначен курьер)
+        pickupPointId:
+          type: string
+          format: uuid
+          description: ID пункта выдачи (если доставка в ПВЗ)
+        estimatedDeliveryTime:
+          type: string
+          format: date-time
+          description: Ожидаемое время доставки
+        trackingNumber:
+          type: string
+          description: Трек-номер для внешнего логиста (опционально)
