@@ -12,12 +12,18 @@
 | 3 | [BPMN Diagram](./03_bpmn/) | Draw.io | Процесс возврата товара, SLA 2 часа |
 | 4 | [Sequence Diagram](./04_sequence-diagram/) | PlantUML | Взаимодействие пользователя со страницей брендов |
 | 5 | [Activity Diagram](./05_activity-diagram/) | PlantUML | Параллельное резервирование товаров через Kafka |
+| 6 | [REST API](./06_rest-api/) | OpenAPI 3.0 | Каталог категорий товаров: публичные и админские методы |
+| 7 | [Kafka-интеграция](./07_kafka-asyncapi/) | AsyncAPI 3.0 | События доставки: готовность заказа и назначение курьера |
+| 8 | [Проектирование БД](./08_database/) | PlantUML, PostgreSQL | Сервис заказов с паттерном Transactional Outbox |
 
 ## 🛠 Стек инструментов
 
 - **Notion** — документирование требований
-- **PlantUML** — Use Case, Sequence, Activity диаграммы
+- **PlantUML** — Use Case, Sequence, Activity диаграммы, модели БД
 - **Draw.io** — BPMN диаграммы
+- **OpenAPI** — проектирование REST API
+- **AsyncAPI** — проектирование асинхронных интеграций (Kafka)
+- **PostgreSQL / SQL** — физическая модель данных и DDL
 
 ## 📬 Контакты
 
