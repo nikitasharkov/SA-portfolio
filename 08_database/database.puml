@@ -1,0 +1,87 @@
+@startuml order_service_db
+title PDM: БД сервиса заказов (PostgreSQL, Transactional Outbox)
+
+hide circle
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #dae8fc
+  BorderColor #6c8ebf
+}
+
+class customers <<table>> {
+  <b>PK</b> id : UUID NOT NULL DEFAULT gen_random_uuid()
+  --
+  full_name : VARCHAR(255) NOT NULL
+  phone_number : VARCHAR(20) NOT NULL UNIQUE
+  email : VARCHAR(255) NULL UNIQUE
+  created_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+}
+
+class orders <<table>> {
+  <b>PK</b> id : UUID NOT NULL DEFAULT gen_random_uuid()
+  --
+  <b>FK</b> customer_id : UUID NOT NULL
+  status : VARCHAR(20) NOT NULL DEFAULT 'CREATED'
+  \tCHECK (status IN ('CREATED','PAID','PACKING','SHIPPED','DELIVERED','CANCELLED'))
+  total_amount : NUMERIC(12,2) NOT NULL CHECK (total_amount >= 0)
+  delivery_address : TEXT NOT NULL
+  created_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+}
+
+class order_items <<table>> {
+  <b>PK</b> id : BIGSERIAL
+  --
+  <b>FK</b> order_id : UUID NOT NULL
+  product_id : UUID NOT NULL
+  product_name : VARCHAR(255) NOT NULL
+  quantity : INTEGER NOT NULL CHECK (quantity > 0)
+  unit_price : NUMERIC(12,2) NOT NULL CHECK (unit_price >= 0)
+  created_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+}
+
+class order_status_history <<table>> {
+  <b>PK</b> id : BIGSERIAL
+  --
+  <b>FK</b> order_id : UUID NOT NULL
+  previous_status : VARCHAR(20) NULL
+  new_status : VARCHAR(20) NOT NULL
+  \tCHECK (new_status IN ('CREATED','PAID','PACKING','SHIPPED','DELIVERED','CANCELLED'))
+  changed_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+}
+
+class outbox <<table>> {
+  <b>PK</b> id : BIGSERIAL
+  --
+  event_id : UUID NOT NULL UNIQUE DEFAULT gen_random_uuid()
+  aggregate_type : VARCHAR(50) NOT NULL
+  aggregate_id : UUID NOT NULL
+  event_type : VARCHAR(100) NOT NULL
+  payload : JSONB NOT NULL
+  created_at : TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  sent_at : TIMESTAMPTZ NULL
+  retry_count : INTEGER NOT NULL DEFAULT 0 CHECK (retry_count >= 0)
+}
+
+customers "1" -- "0..*" orders : оформляет >
+orders "1" -- "1..*" order_items : содержит >
+orders "1" -- "1..*" order_status_history : история статусов >
+orders .. outbox : aggregate_id\n(логическая связь, без FK)
+
+note right of order_status_history
+  Кратность 1..*: при создании заказа в той же транзакции
+  сразу пишется первая запись истории:
+  previous_status = NULL, new_status = 'CREATED'.
+end note
+
+note bottom of outbox
+  Transactional Outbox: событие пишется в одной транзакции
+  с изменением заказа. Фоновый relay выбирает записи
+  с sent_at IS NULL, публикует в Kafka, проставляет sent_at
+  и увеличивает retry_count при ошибке (at-least-once).
+end note
+
+@enduml
