@@ -1,0 +1,577 @@
+openapi: 3.0.3
+info:
+  title: Categories API
+  version: 1.0.0
+  description: |
+    API сервиса каталога групп товаров маркетплейса.
+    Предоставляет клиентским приложениям (веб, мобильные) доступ к структурированному
+    каталогу: корневые категории, подкатегории и полное дерево каталога.
+    Административные методы позволяют контент-менеджерам создавать, редактировать
+    и удалять категории.
+
+    Сортировка во всех списках: по display_order (по возрастанию), затем по name.
+servers:
+  - url: https://api.myshop.com/api/v1
+    description: Production server
+
+tags:
+  - name: Public Categories
+    description: Публичные методы для клиентских приложений (авторизация не требуется)
+  - name: Admin Categories
+    description: Методы контент-менеджера (требуется bearerAuth)
+
+paths:
+  /categories:
+    get:
+      tags:
+        - Public Categories
+      operationId: getRootCategories
+      summary: Получение корневых категорий первого уровня
+      description: |
+        Возвращает активные категории с level = 0 (parent_id = null).
+        Сортировка: display_order (asc), затем name (asc).
+      responses:
+        '200':
+          description: Список корневых категорий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+              example:
+                - id: "6d5d6a23-1252-4992-b0a4-beae88bd323b"
+                  name: "Электроника"
+                  slug: "electronics"
+                  description: "Смартфоны, ноутбуки, аксессуары"
+                  parent_id: null
+                  level: 0
+                  image_url: "https://cdn.myshop.com/categories/electronics.png"
+                  is_active: true
+                  display_order: 1
+                  created_at: "2026-01-10T09:00:00Z"
+                  updated_at: "2026-03-15T12:30:00Z"
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /categories/tree:
+    get:
+      tags:
+        - Public Categories
+      operationId: getCategoryTree
+      summary: Получение полного дерева каталога
+      description: |
+        Возвращает массив всех корневых категорий с вложенными подкатегориями.
+        Ответ кэшируется на стороне клиента на 1 час, так как дерево меняется редко.
+      responses:
+        '200':
+          description: Полное дерево каталога
+          headers:
+            Cache-Control:
+              description: Кэширование ответа на 1 час
+              schema:
+                type: string
+                example: "max-age=3600"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryTree'
+              example:
+                - id: "6d5d6a23-1252-4992-b0a4-beae88bd323b"
+                  name: "Электроника"
+                  slug: "electronics"
+                  parent_id: null
+                  level: 0
+                  is_active: true
+                  display_order: 1
+                  created_at: "2026-01-10T09:00:00Z"
+                  updated_at: "2026-03-15T12:30:00Z"
+                  children:
+                    - id: "9f1490ef-5c34-474b-99bb-0db25b59bb97"
+                      name: "Смартфоны"
+                      slug: "smartphones"
+                      parent_id: "6d5d6a23-1252-4992-b0a4-beae88bd323b"
+                      level: 1
+                      is_active: true
+                      display_order: 1
+                      created_at: "2026-01-10T09:05:00Z"
+                      updated_at: "2026-01-10T09:05:00Z"
+                      children:
+                        - id: "6c5f18c6-fc7e-4b78-9dec-88fdb8f80700"
+                          name: "iPhone"
+                          slug: "iphone"
+                          parent_id: "9f1490ef-5c34-474b-99bb-0db25b59bb97"
+                          level: 2
+                          is_active: true
+                          display_order: 1
+                          created_at: "2026-01-10T09:10:00Z"
+                          updated_at: "2026-01-10T09:10:00Z"
+                          children: []
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /categories/{category_id}/subcategories:
+    get:
+      tags:
+        - Public Categories
+      operationId: getSubcategories
+      summary: Получение подкатегорий категории
+      description: |
+        Возвращает дочерние категории указанной категории с пагинацией,
+        фильтрацией по is_active и поиском по name.
+        Сортировка: display_order (asc), затем name (asc).
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+        - name: limit
+          in: query
+          required: false
+          description: Количество записей на странице (максимум 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          description: Смещение выборки
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: is_active
+          in: query
+          required: false
+          description: Возвращать только активные подкатегории
+          schema:
+            type: boolean
+            default: true
+        - name: search
+          in: query
+          required: false
+          description: Поиск по name (частичное совпадение, регистронезависимый)
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        '200':
+          description: Страница списка подкатегорий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategories'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/categories:
+    post:
+      tags:
+        - Admin Categories
+      operationId: createCategory
+      summary: Создание категории или подкатегории
+      description: |
+        Создаёт категорию. Для подкатегории передаётся parent_id, для корневой — null.
+        Поле level вычисляется сервером. Повторный запрос с тем же Idempotency-Key
+        возвращает ранее созданную категорию без создания дубликата.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryCreate'
+            example:
+              name: "Планшеты"
+              slug: "tablets"
+              description: "Планшеты всех производителей"
+              parent_id: "6d5d6a23-1252-4992-b0a4-beae88bd323b"
+              image_url: "https://cdn.myshop.com/categories/tablets.png"
+              is_active: true
+              display_order: 2
+      responses:
+        '201':
+          description: Категория создана
+          headers:
+            Location:
+              description: URI созданной категории
+              schema:
+                type: string
+                example: "/api/v1/admin/categories/2b7e1c0a-4f3d-4a5e-9c1b-8d2f6e7a9b10"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Родительская категория (parent_id) не найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/categories/{category_id}:
+    patch:
+      tags:
+        - Admin Categories
+      operationId: updateCategory
+      summary: Редактирование категории
+      description: |
+        Частичное обновление категории: передаются только изменяемые поля.
+        Поля id, level, created_at и updated_at изменить нельзя (level пересчитывается
+        сервером при смене parent_id).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryUpdate'
+            example:
+              name: "Планшеты и электронные книги"
+              display_order: 3
+      responses:
+        '200':
+          description: Категория обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Конфликт: категория с таким slug уже существует, либо попытка сделать
+            категорию потомком самой себя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: "CATEGORY_CYCLE"
+                message: "Категорию нельзя переместить в собственное поддерево"
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags:
+        - Admin Categories
+      operationId: deleteCategory
+      summary: Удаление категории
+      description: |
+        Удаляет категорию. Категорию с дочерними элементами удалить нельзя —
+        сначала нужно удалить или перенести подкатегории.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+      responses:
+        '204':
+          description: Категория удалена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: У категории есть дочерние элементы
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: "CATEGORY_HAS_CHILDREN"
+                message: "Нельзя удалить категорию, у которой есть подкатегории"
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    CategoryId:
+      name: category_id
+      in: path
+      required: true
+      description: Идентификатор категории
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Ключ идемпотентности для защиты от создания дубликатов
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    Category:
+      type: object
+      description: Категория (группа товаров)
+      required:
+        - id
+        - name
+        - slug
+        - is_active
+        - display_order
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Уникальный идентификатор
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+          description: Название (например, «Смартфоны», «Кроссовки»)
+          example: "Смартфоны"
+        slug:
+          type: string
+          maxLength: 255
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+          description: URL-дружественный идентификатор (уникальный)
+          example: "smartphones"
+        description:
+          type: string
+          nullable: true
+          description: Краткое описание
+        parent_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID родительской категории (null для корневых)
+        level:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: Уровень вложенности (0 – корневая), вычисляемое поле
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Ссылка на иконку/картинку категории
+        is_active:
+          type: boolean
+          description: Активна ли категория (отображать в каталоге)
+        display_order:
+          type: integer
+          minimum: 0
+          description: Порядок сортировки при выводе
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Дата создания (ISO 8601)
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Дата последнего изменения (ISO 8601)
+
+    CategoryTree:
+      description: Категория с вложенными подкатегориями
+      allOf:
+        - $ref: '#/components/schemas/Category'
+        - type: object
+          required:
+            - children
+          properties:
+            children:
+              type: array
+              items:
+                $ref: '#/components/schemas/CategoryTree'
+
+    CategoryCreate:
+      type: object
+      description: Тело запроса на создание категории
+      required:
+        - name
+        - slug
+        - is_active
+        - display_order
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 255
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+        description:
+          type: string
+          nullable: true
+        parent_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: null — корневая категория
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+        is_active:
+          type: boolean
+          default: true
+        display_order:
+          type: integer
+          minimum: 0
+          default: 0
+
+    CategoryUpdate:
+      type: object
+      description: Тело запроса на редактирование (все поля необязательны)
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 255
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+        description:
+          type: string
+          nullable: true
+        parent_id:
+          type: string
+          format: uuid
+          nullable: true
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+        is_active:
+          type: boolean
+        display_order:
+          type: integer
+          minimum: 0
+
+    PaginatedCategories:
+      type: object
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    Pagination:
+      type: object
+      required:
+        - total
+        - limit
+        - offset
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: Общее количество записей
+          example: 124
+        limit:
+          type: integer
+          example: 50
+        offset:
+          type: integer
+          example: 0
+
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Машиночитаемый код ошибки
+          example: "VALIDATION_ERROR"
+        message:
+          type: string
+          description: Описание ошибки для человека
+          example: "Параметр limit должен быть не больше 100"
+        details:
+          type: array
+          description: Детали ошибки (например, по полям)
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: "limit"
+              issue:
+                type: string
+                example: "must be less than or equal to 100"
+
+  responses:
+    BadRequest:
+      description: Некорректные параметры запроса или тело запроса
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Требуется авторизация администратора
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: "UNAUTHORIZED"
+            message: "Требуется авторизация"
+    NotFound:
+      description: Категория не найдена
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: "CATEGORY_NOT_FOUND"
+            message: "Категория не найдена"
+    Conflict:
+      description: Категория с таким name или slug уже существует
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: "CATEGORY_ALREADY_EXISTS"
+            message: "Категория с таким slug уже существует"
+    InternalError:
+      description: Внутренняя ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
